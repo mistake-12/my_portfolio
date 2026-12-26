@@ -208,7 +208,7 @@
 
 /* Scale the art and pointer target together without changing the 64px frame pitch. */
 .mascot-trigger {
-  --mascot-scale: 1.4;
+  --mascot-scale: 1.2;
   width: calc(64px * var(--mascot-scale));
   height: calc(64px * var(--mascot-scale));
 }
