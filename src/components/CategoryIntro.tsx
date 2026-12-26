@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { CLOUD_SYMBOLS } from "@/components/Clouds";
 
-interface CloudSlot {
+export interface CloudSlot {
   left?: string;
   right?: string;
   top?: string;
@@ -11,190 +12,292 @@ interface CloudSlot {
   delay?: number;
 }
 
-interface CategoryIntroProps {
+export interface CategoryIntroProps {
   id?: string;
   title: string;
   subtitle?: string;
   bgColor?: string;
   accentColor?: string;
-  textPosition?: "center" | "top-right";
+  textPosition?: "center" | "top-left" | "top-right";
   hideLine?: boolean;
   cloudSlots?: CloudSlot[];
+  eyebrow?: string;
+  cloudVariantOffset?: number;
 }
 
 const defaultCloudSlots: CloudSlot[] = [
-  { left: "10%", top: "18%", scale: 1.05, delay: 0 },
-  { right: "10%", top: "20%", scale: 0.9, delay: 4 },
-  { left: "12%", bottom: "22%", scale: 0.98, delay: 3 },
-  { right: "12%", bottom: "24%", scale: 1.12, delay: 7 },
+  { left: "4%", top: "10%", scale: 1.38, delay: 0 },
+  { right: "7%", top: "18%", scale: 0.72, delay: 5 },
+  { right: "9%", bottom: "12%", scale: 1.12, delay: 8 },
 ];
+
+function renderChapterChars(
+  text: string,
+  stepMs = 30,
+  maxDelayMs = 420,
+): React.ReactNode {
+  const tokens = text.split(/(\s+)/);
+  let charIndex = 0;
+
+  return tokens.map((token, tIdx) => {
+    if (!token) return null;
+    if (/^\s+$/.test(token)) {
+      return <React.Fragment key={`sp-${tIdx}`}> </React.Fragment>;
+    }
+
+    const chars = Array.from(token);
+    const isLatinWord = /^[A-Za-z0-9._/+:·-]+$/.test(token) && chars.length > 1;
+
+    const charNodes = chars.map((ch, cIdx) => {
+      const delay = Math.min(charIndex * stepMs, maxDelayMs);
+      charIndex += 1;
+      return (
+        <span
+          key={`ch-${tIdx}-${cIdx}`}
+          className="unseen-char"
+          style={{ "--char-delay": `${delay}ms` } as React.CSSProperties}
+        >
+          {ch}
+        </span>
+      );
+    });
+
+    if (isLatinWord) {
+      return (
+        <span key={`w-${tIdx}`} className="inline-block whitespace-nowrap">
+          {charNodes}
+        </span>
+      );
+    }
+
+    return <React.Fragment key={`cjk-${tIdx}`}>{charNodes}</React.Fragment>;
+  });
+}
+
+function splitSubtitleLines(text: string): string[] {
+  const cleaned = text.trim();
+  if (!cleaned) return [];
+  const parts = cleaned
+    .split(/(?<=[。！？；\n])|(?<=——)|(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length > 1) return parts.slice(0, 3);
+  return [cleaned];
+}
 
 export default function CategoryIntro({
   id,
   title,
   subtitle,
   bgColor = "#2E2E2E",
-  accentColor = "#FF4D00",
+  accentColor = "#FFFFFF",
   textPosition = "center",
   hideLine = false,
   cloudSlots,
+  eyebrow,
+  cloudVariantOffset = 0,
 }: CategoryIntroProps) {
+  const ruleColor = accentColor === "#FFFFFF" ? "#FF4D00" : accentColor;
+  const clouds =
+    cloudSlots && cloudSlots.length > 0 ? cloudSlots : defaultCloudSlots;
+  const subtitleLines = subtitle ? splitSubtitleLines(subtitle) : [];
 
-  const isTopRight = textPosition === "top-right";
-  const clouds = cloudSlots && cloudSlots.length === 4 ? cloudSlots : defaultCloudSlots;
   const [visible, setVisible] = useState(false);
-  const elRef = useRef<HTMLDivElement>(null);
+  const elRef = useRef<HTMLElement>(null);
   const visibleRef = useRef(false);
 
   useEffect(() => {
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    if (reducedMotion) {
+      visibleRef.current = true;
+      setVisible(true);
+      return;
+    }
+
     const el = elRef.current;
     if (!el) return;
 
+    let revealTimer: ReturnType<typeof setTimeout> | null = null;
+
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting && !visibleRef.current) {
+        if (entry?.isIntersecting && !visibleRef.current) {
           visibleRef.current = true;
-          setTimeout(() => setVisible(true), 200);
+          revealTimer = setTimeout(() => {
+            setVisible(true);
+          }, 120);
         }
       },
-      { threshold: 0.3 }
+      { threshold: 0.15 },
     );
 
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (revealTimer !== null) {
+        clearTimeout(revealTimer);
+      }
+    };
   }, []);
 
+  const positionClasses =
+    textPosition === "top-right"
+      ? "items-start justify-end text-right"
+      : textPosition === "top-left"
+        ? "items-start justify-start text-left"
+        : "items-center justify-center text-center";
+
+  const contentAlignClasses =
+    textPosition === "top-right"
+      ? "ml-auto items-end text-right"
+      : textPosition === "top-left"
+        ? "mr-auto items-start text-left"
+        : "mx-auto items-center text-center";
+
   return (
-    <div
+    <section
       id={id}
       ref={elRef}
-      className="flex h-full flex-shrink-0 items-center justify-center"
-      style={{
-        height: "100vh",
-        width: "100vw",
-        position: "relative",
-      }}
+      data-category-intro
+      className={`relative flex w-full min-h-[42vh] flex-shrink-0 overflow-hidden px-6 py-16 md:px-12 md:py-24 motion-safe:lg:h-[100dvh] motion-safe:lg:min-h-0 motion-safe:lg:w-screen motion-safe:lg:px-16 motion-safe:lg:pt-[var(--hud-top)] motion-safe:lg:pb-[var(--hud-bottom)] ${positionClasses} ${
+        visible ? "is-visible" : ""
+      }`}
     >
       {/* 背景层 */}
       <div
-        className="absolute inset-0"
-        style={{ backgroundColor: bgColor, zIndex: 0 }}
+        aria-hidden="true"
+        className="absolute inset-0 z-0"
+        style={{ backgroundColor: bgColor }}
       />
 
-      {/* 云朵：绝对定位，不依赖外部宽度计算 */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none" style={{ zIndex: 1 }}>
-        {clouds.map((c, i) => (
-          <div
-            key={`cat-cloud-${i}`}
-            className="absolute"
-            style={{
-              left: c.left, right: c.right,
-              top: c.top, bottom: c.bottom,
-              width: 150 * (c.scale ?? 1),
-              height: 90 * (c.scale ?? 1),
-              filter: "drop-shadow(0 8px 8px rgba(0,0,0,0.15))",
-            }}
-          >
-            <svg
-              viewBox="0 0 150 90"
-              className="w-full h-full"
-              style={{
-                animation: `cloud-drift ${28 + i * 6}s linear infinite`,
-                animationDelay: `-${c.delay ?? 0}s`,
-                "--drift-x": `${14 + i * 8}px`,
-              } as React.CSSProperties}
-            >
-              <use href="#cloud-shape" />
-            </svg>
-          </div>
-        ))}
-      </div>
-
-      {/* 装饰几何元素 */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none" style={{ zIndex: 2 }}>
-        <div
-          className="absolute rounded-full opacity-[0.04]"
-          style={{
-            width: "60vw",
-            height: "60vw",
-            right: "-20vw",
-            top: "-20vw",
-            border: `2px solid ${accentColor}`,
-          }}
-        />
-        <div
-          className="absolute opacity-[0.06]"
-          style={{
-            left: "10vw",
-            bottom: "20vh",
-            width: "30vw",
-            height: "1px",
-            backgroundColor: accentColor,
-          }}
-        />
-        <div
-          className="absolute opacity-[0.06]"
-          style={{
-            left: "10vw",
-            bottom: "calc(20vh + 8px)",
-            width: "20vw",
-            height: "1px",
-            backgroundColor: accentColor,
-          }}
-        />
-      </div>
-
-      {/* 文字层：在云朵之上 */}
+      {/* 装饰云：暗底 2D 建筑线框 / 叠纸云（保持 3 朵不增加数量），严格置于文字下方 z-[1] */}
       <div
-        className={`relative ${isTopRight ? "text-left self-start mr-auto ml-12 mt-16" : "text-center"}`}
-        style={{ zIndex: 10 }}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[1] overflow-hidden"
       >
+        {clouds.map((c, i) => {
+          const meta =
+            CLOUD_SYMBOLS[(cloudVariantOffset + i * 2) % CLOUD_SYMBOLS.length];
+          return (
+            <div
+              key={`cat-cloud-${i}`}
+              data-cloud
+              className="absolute opacity-60 sm:opacity-75 lg:opacity-85"
+              style={{
+                left: c.left,
+                right: c.right,
+                top: c.top,
+                bottom: c.bottom,
+                width: Math.round(meta.baseW * 0.9 * (c.scale ?? 1)),
+                height: Math.round(meta.baseH * 0.9 * (c.scale ?? 1)),
+                transform: i % 2 === 1 ? "scaleX(-1)" : undefined,
+              }}
+            >
+              <svg
+                viewBox={meta.viewBox}
+                className="animate-cloud-drift h-full w-full"
+                style={
+                  {
+                    animationDuration: `${30 + i * 6}s`,
+                    animationDelay: `-${c.delay ?? 0}s`,
+                    "--drift-x": `${14 + i * 6}px`,
+                  } as React.CSSProperties
+                }
+              >
+                <use href={meta.darkHref} />
+              </svg>
+            </div>
+          );
+        })}
+      </div>
 
-        <h1
-          className="font-black text-5xl md:text-7xl lg:text-8xl leading-none tracking-tighter"
+      {/* 极简建筑结构几何线（z-[2]） */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[2] overflow-hidden"
+      >
+        <div
+          className="absolute rounded-full opacity-[0.07]"
           style={{
-            color: accentColor,
-            opacity: visible ? 1 : 0,
-            transform: visible ? "translateY(0)" : "translateY(24px)",
-            transition: "opacity 1.2s cubic-bezier(0.16, 1, 0.3, 1), transform 1.2s cubic-bezier(0.16, 1, 0.3, 1)",
+            width: "56vw",
+            height: "56vw",
+            right: "-18vw",
+            top: "-18vw",
+            border: `2px solid ${ruleColor}`,
           }}
+        />
+        <div
+          className="absolute opacity-[0.12]"
+          style={{
+            left: "8vw",
+            bottom: "18%",
+            width: "26vw",
+            height: "1px",
+            backgroundColor: ruleColor,
+          }}
+        />
+        <div
+          className="absolute opacity-[0.12]"
+          style={{
+            left: "8vw",
+            bottom: "calc(18% + 8px)",
+            width: "16vw",
+            height: "1px",
+            backgroundColor: ruleColor,
+          }}
+        />
+      </div>
+
+      {/* 章节文字层（z-10，Unseen Studio 3D 铰链字降 + 3D 深度副标，降级为 H2 保持单 H1） */}
+      <div
+        className={`relative z-10 flex max-w-4xl flex-col ${contentAlignClasses}`}
+      >
+        {eyebrow && (
+          <span className="unseen-eyebrow mb-4 font-mono text-xs uppercase tracking-[0.22em] text-zinc-400">
+            {eyebrow}
+          </span>
+        )}
+
+        <h2
+          aria-label={title}
+          className="unseen-title-wrap font-sans font-black leading-[1.12] tracking-[0.08em] text-[clamp(2.25rem,5.5vw,5.25rem)]"
+          style={{ color: accentColor }}
         >
-          {title}
-        </h1>
+          <span aria-hidden="true">{renderChapterChars(title, 30, 420)}</span>
+        </h2>
 
         {subtitle && (
           <p
-            className="mt-8 text-sm md:text-base leading-relaxed max-w-[68ch] mx-auto"
-            style={{
-              color: "rgba(255,255,255,0.45)",
-              opacity: visible ? 1 : 0,
-              transform: visible ? "translateY(0)" : "translateY(20px)",
-              transition: "opacity 1.0s cubic-bezier(0.16, 1, 0.3, 1) 150ms, transform 1.0s cubic-bezier(0.16, 1, 0.3, 1) 150ms",
-            }}
+            aria-label={subtitle}
+            className="unseen-body-stage mt-5 max-w-[62ch] font-sans text-[clamp(0.9375rem,1.05vw,1.0625rem)] leading-[1.72] text-zinc-300 md:mt-7"
           >
-            {subtitle}
+            {subtitleLines.map((line, idx) => (
+              <span
+                key={`sub-${idx}`}
+                aria-hidden="true"
+                className="unseen-line"
+                style={{ "--line-delay": `${140 + idx * 100}ms` } as React.CSSProperties}
+              >
+                {line}
+              </span>
+            ))}
           </p>
         )}
 
         {!hideLine && (
-        <div
-          className="mt-16 flex justify-center"
-          style={{
-            opacity: visible ? 1 : 0,
-            transition: "opacity 1.0s cubic-bezier(0.16, 1, 0.3, 1) 400ms",
-          }}
-        >
-          <div
-            className="h-px"
-            style={{
-              width: "60px",
-              backgroundColor: accentColor,
-              opacity: 0.4,
-            }}
-          />
-        </div>
+          <div aria-hidden="true" className="unseen-cta mt-8 md:mt-12">
+            <div
+              className="h-px w-16"
+              style={{
+                backgroundColor: ruleColor,
+                opacity: 0.7,
+              }}
+            />
+          </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }

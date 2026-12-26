@@ -1,15 +1,39 @@
 import { NextRequest } from "next/server";
 import { getLLMResponse } from "@/lib/llm";
 import { getEmbedding } from "@/lib/embedding";
-import { loadIndex, hybridSearch } from "@/lib/rag-index";
+import { loadIndex, hybridSearch, keywordSearch } from "@/lib/rag-index";
+
+const MAX_QUESTION_CHARS = 500;
+const MAX_HISTORY_MESSAGES = 10;
+const MAX_HISTORY_ITEM_CHARS = 800;
+
+interface SafeHistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+}
 
 // 高频预设回答：仅对短问题做精确匹配，避免长问题中关键词误触发
 const FAQ_PATTERNS: { regex: RegExp; answer: string }[] = [
-  { regex: /^(怎么|如何|怎样)?联系(你|方式)?[？?]?$/, answer: "你可以通过 GitHub (mistake-12) 或个人网站联系我。" },
-  { regex: /^(你(的)?)?联系方式(是)?(什么|啥)?[？?]?$/, answer: "你可以通过 GitHub (mistake-12) 或个人网站联系我。" },
-  { regex: /^(你(的)?)?(期望)?薪资(多少|怎样|如何)[？?]?$/, answer: "薪资我们可以沟通中详细聊，你方便的话可以直接联系我。" },
-  { regex: /^(什么时候|何时|怎么|如何)(可以)?入职[？?]?$/, answer: "根据具体情况可协商，欢迎直接联系我讨论。" },
-  { regex: /^(你(在|的))?工作地点(在哪|在哪里|是哪里)[？?]?$/, answer: "对上海、深圳、杭州都持开放态度，具体看机会和团队。" },
+  {
+    regex: /^(怎么|如何|怎样)?联系(你|方式)?[？?]?$/,
+    answer: "你可以通过 GitHub (mistake-12) 或个人网站联系我。",
+  },
+  {
+    regex: /^(你(的)?)?联系方式(是)?(什么|啥)?[？?]?$/,
+    answer: "你可以通过 GitHub (mistake-12) 或个人网站联系我。",
+  },
+  {
+    regex: /^(你(的)?)?(期望)?薪资(多少|怎样|如何)[？?]?$/,
+    answer: "薪资我们可以沟通中详细聊，你方便的话可以直接联系我。",
+  },
+  {
+    regex: /^(什么时候|何时|怎么|如何)(可以)?入职[？?]?$/,
+    answer: "根据具体情况可协商，欢迎直接联系我讨论。",
+  },
+  {
+    regex: /^(你(在|的))?工作地点(在哪|在哪里|是哪里)[？?]?$/,
+    answer: "对上海、深圳、杭州都持开放态度，具体看机会和团队。",
+  },
 ];
 
 function matchFAQ(question: string): string | null {
@@ -21,16 +45,62 @@ function matchFAQ(question: string): string | null {
   return null;
 }
 
+/** 严格白名单过滤客户端 history，拦截 system prompt 注入与超长上下文攻击 */
+function sanitizeHistory(rawHistory: unknown): SafeHistoryMessage[] {
+  if (!Array.isArray(rawHistory)) return [];
+  const safe: SafeHistoryMessage[] = [];
+
+  for (const item of rawHistory) {
+    if (!item || typeof item !== "object") continue;
+    const candidate = item as { role?: unknown; content?: unknown };
+    if (candidate.role !== "user" && candidate.role !== "assistant") continue;
+    if (typeof candidate.content !== "string") continue;
+
+    const trimmed = candidate.content.trim();
+    if (!trimmed) continue;
+
+    safe.push({
+      role: candidate.role,
+      content: trimmed.slice(0, MAX_HISTORY_ITEM_CHARS),
+    });
+  }
+
+  return safe.slice(-MAX_HISTORY_MESSAGES);
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const { question, history = [] } = await req.json();
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return new Response(JSON.stringify({ error: "请求体必须为有效 JSON" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
 
-    if (!question || typeof question !== "string") {
+    if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+      return new Response(JSON.stringify({ error: "请求体格式无效" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const body = rawBody as {
+      question?: unknown;
+      history?: unknown;
+    };
+
+    if (typeof body.question !== "string" || !body.question.trim()) {
       return new Response(JSON.stringify({ error: "问题不能为空" }), {
         status: 400,
         headers: { "Content-Type": "application/json" },
       });
     }
+
+    const question = body.question.trim().slice(0, MAX_QUESTION_CHARS);
+    const safeHistory = sanitizeHistory(body.history);
 
     // 1. 精确匹配短问句（如"怎么联系你？"），避免长问题误触发
     const faqAnswer = matchFAQ(question);
@@ -38,7 +108,7 @@ export async function POST(req: NextRequest) {
       return streamText(faqAnswer);
     }
 
-    // 2. RAG 检索：向量语义检索（若 embedding 未正确生成则回退到本地知识库）
+    // 2. RAG 检索：内存缓存索引 + 校准混合检索
     const chunks = loadIndex();
     let context: string;
     const hasValidEmbeddings =
@@ -50,7 +120,7 @@ export async function POST(req: NextRequest) {
       const queryEmbedding = await getEmbedding(question);
       const results = hybridSearch(queryEmbedding, question, chunks, 5);
 
-      // 通过相似度阈值过滤低质量检索结果
+      // 经校准后的真实相关性阈值，过滤无关提问
       const MIN_SIMILARITY = 0.3;
       const relevant = results.filter((r) => r.similarity > MIN_SIMILARITY);
 
@@ -62,14 +132,16 @@ export async function POST(req: NextRequest) {
         context = "NO_RELEVANT_INFO";
       }
     } else if (chunks.length > 0) {
-      // Fallback: embedding 未正确生成（全零向量），用关键词匹配
-      const keywords = question.split(/[？?。，,\s]+/).filter((w: string) => w.length > 1);
-      const matched = chunks.filter((c) =>
-        keywords.some((kw: string) => c.content.includes(kw)),
+      const matched = keywordSearch(question, chunks, 5).filter(
+        (r) => r.similarity > 0.25,
       );
       context =
         matched.length > 0
-          ? matched.map((c) => c.content).join("\n\n")
+          ? matched
+              .map(
+                (c) => `【来源: ${c.source.replace(".md", "")}】\n${c.content}`,
+              )
+              .join("\n\n")
           : "NO_RELEVANT_INFO";
     } else {
       context = "NO_RELEVANT_INFO";
@@ -109,8 +181,8 @@ ${context}
 6. 回答控制在3-5句话。偶尔可以加一点自嘲，但必须以资料为根据。
 7. 注意资料来源标注，不要把Cobopi的数据当成WooJob的。`;
 
-    // 4. 流式输出
-    const llmStream = await getLLMResponse(systemPrompt, question, history);
+    // 4. 流式输出（使用白名单过滤后的安全历史记录）
+    const llmStream = await getLLMResponse(systemPrompt, question, safeHistory);
 
     return new Response(llmStream, {
       headers: {
@@ -138,11 +210,9 @@ function streamText(text: string): Response {
       const encoder = new TextEncoder();
       for (const char of text) {
         controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({ text: char })}\n\n`,
-          ),
+          encoder.encode(`data: ${JSON.stringify({ text: char })}\n\n`),
         );
-        await new Promise((r) => setTimeout(r, 30));
+        await new Promise((r) => setTimeout(r, 24));
       }
       controller.enqueue(encoder.encode("data: [DONE]\n\n"));
       controller.close();

@@ -1,30 +1,106 @@
 "use client";
 
 import { forwardRef, useCallback, useEffect, useRef, useState } from "react";
-import { getRandomQuote, onMascotMessage, showMascotMessage } from "@/lib/mascot-events";
-import { openRagChat } from "@/components/RagChat";
+import CapeFlyer from "@/components/CapeFlyer";
+import RunnerSprite from "@/components/RunnerSprite";
+import { mascotQuotes } from "@/data/mascot-quotes";
+import {
+  onMascotMessage,
+  openRagChat,
+  showMascotMessage,
+} from "@/lib/mascot-events";
 
-interface FlyingMascotProps {
+const characters = [
+  { id: "egg", name: "潇洒哥" },
+  { id: "shinchan", name: "蜡笔小新" },
+  { id: "cape", name: "黑大帅" },
+] as const;
+
+export interface FlyingMascotProps {
   id?: string;
   className?: string;
   style?: React.CSSProperties;
+  /** Optional explicit visibility override; leave undefined when GSAP controls opacity/visibility */
+  visible?: boolean;
+  /** Whether horizontal Flight track is active; when false, hides horizontal runner and shows compact bottom-right AI FAB */
+  isHorizontal?: boolean;
 }
 
 const FlyingMascot = forwardRef<HTMLDivElement, FlyingMascotProps>(
-  ({ id, className = "", style }, ref) => {
+  ({ id = "flying-mascot", className = "", style, visible, isHorizontal }, ref) => {
     const [bubbleMsg, setBubbleMsg] = useState("");
     const [bubbleVisible, setBubbleVisible] = useState(false);
+    const [characterIndex, setCharacterIndex] = useState(() => characters.findIndex(({ id }) => id === "shinchan"));
+    const character = characters[characterIndex];
+    const nextCharacter = characters[(characterIndex + 1) % characters.length];
     const [bouncing, setBouncing] = useState(false);
+    const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+    const mascotElRef = useRef<HTMLDivElement | null>(null);
     const bounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const bubbleShowingRef = useRef(false);
+    const shownIndicesRef = useRef<Set<number>>(new Set());
 
+    // Track prefers-reduced-motion internally so vertical reduced-motion mode never shows the horizontal runner
     useEffect(() => {
-      return onMascotMessage((msg, force) => {
-        // force（点击）：总是显示，中断当前气泡
-        // 非 force（自动弹出）：气泡已在显示中则跳过
+      if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+        return;
+      }
+      const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const sync = () => setPrefersReducedMotion(mq.matches);
+      sync();
+      if (typeof mq.addEventListener === "function") {
+        mq.addEventListener("change", sync);
+        return () => mq.removeEventListener("change", sync);
+      }
+      mq.addListener(sync);
+      return () => mq.removeListener(sync);
+    }, []);
+
+    const horizontalModeActive = isHorizontal !== false && !prefersReducedMotion;
+
+    const setMergedRef = useCallback(
+      (node: HTMLDivElement | null) => {
+        mascotElRef.current = node;
+        if (typeof ref === "function") {
+          ref(node);
+        } else if (ref) {
+          ref.current = node;
+        }
+      },
+      [ref],
+    );
+
+    const pickNextQuote = useCallback((): string => {
+      if (mascotQuotes.length === 0) {
+        return "右键点击角色可以询问有关我的一切。";
+      }
+      const remaining: number[] = [];
+      for (let i = 0; i < mascotQuotes.length; i++) {
+        if (!shownIndicesRef.current.has(i)) {
+          remaining.push(i);
+        }
+      }
+      if (remaining.length === 0) {
+        shownIndicesRef.current.clear();
+        for (let i = 0; i < mascotQuotes.length; i++) {
+          remaining.push(i);
+        }
+      }
+      const chosen = remaining[Math.floor(Math.random() * remaining.length)];
+      shownIndicesRef.current.add(chosen);
+      return mascotQuotes[chosen];
+    }, []);
+
+    // Listen for mascot speech bubble events and clean up timers on unmount
+    useEffect(() => {
+      const unsubscribe = onMascotMessage((msg, force) => {
         if (!force && bubbleShowingRef.current) return;
-        if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
+        if (bubbleTimerRef.current) {
+          clearTimeout(bubbleTimerRef.current);
+          bubbleTimerRef.current = null;
+        }
         bubbleShowingRef.current = true;
         setBubbleMsg(msg);
         setBubbleVisible(true);
@@ -32,210 +108,172 @@ const FlyingMascot = forwardRef<HTMLDivElement, FlyingMascotProps>(
           setBubbleVisible(false);
           bubbleShowingRef.current = false;
           bubbleTimerRef.current = null;
-        }, 4000);
+        }, 4200);
       });
+
+      return () => {
+        unsubscribe();
+        if (bubbleTimerRef.current) {
+          clearTimeout(bubbleTimerRef.current);
+          bubbleTimerRef.current = null;
+        }
+        if (bounceTimerRef.current) {
+          clearTimeout(bounceTimerRef.current);
+          bounceTimerRef.current = null;
+        }
+      };
     }, []);
 
-    // Auto-pop random quote on timer (15-30s interval)
+    // Auto-pop random quote on timer (16–30s interval) only when horizontal desktop mascot is active & visible
     useEffect(() => {
-      let timeoutId: ReturnType<typeof setTimeout>;
-      const mascotEl = document.getElementById("flying-mascot");
+      if (!horizontalModeActive) return;
+
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
       const scheduleNext = () => {
-        const delay = 15000 + Math.random() * 15000;
+        const delay = 16000 + Math.random() * 14000;
         timeoutId = setTimeout(() => {
-          if (mascotEl && mascotEl.style.opacity === "1" && !bubbleShowingRef.current) {
-            showMascotMessage(getRandomQuote());
+          const el = mascotElRef.current;
+          if (el && typeof window !== "undefined" && window.innerWidth >= 1024) {
+            const computed = window.getComputedStyle(el);
+            const isVisibleOnScreen =
+              computed.display !== "none" &&
+              computed.visibility !== "hidden" &&
+              parseFloat(computed.opacity) > 0.5;
+
+            if (isVisibleOnScreen && !bubbleShowingRef.current) {
+              showMascotMessage(pickNextQuote());
+            }
           }
           scheduleNext();
         }, delay);
       };
 
       scheduleNext();
-      return () => clearTimeout(timeoutId);
-    }, []);
+      return () => {
+        if (timeoutId) clearTimeout(timeoutId);
+      };
+    }, [horizontalModeActive, pickNextQuote]);
 
-    const handleClick = useCallback(() => {
-      showMascotMessage(getRandomQuote(), true);
+    const handleMascotClick = useCallback((event: React.MouseEvent) => {
+      if (event.shiftKey) {
+        showMascotMessage(pickNextQuote(), true);
+        return;
+      }
+      setCharacterIndex((current) => (current + 1) % characters.length);
 
-      // Trigger bounce animation
       setBouncing(true);
-      if (bounceTimerRef.current) clearTimeout(bounceTimerRef.current);
-      bounceTimerRef.current = setTimeout(() => setBouncing(false), 300);
+      if (bounceTimerRef.current) {
+        clearTimeout(bounceTimerRef.current);
+      }
+      bounceTimerRef.current = setTimeout(() => {
+        setBouncing(false);
+        bounceTimerRef.current = null;
+      }, 320);
+    }, [pickNextQuote]);
+
+    const handleContextMenu = useCallback((e: React.MouseEvent) => {
+      e.preventDefault();
+      openRagChat();
     }, []);
+
+    const handleOpenChat = useCallback((e: React.MouseEvent) => {
+      e.stopPropagation();
+      openRagChat();
+    }, []);
+
+    const visibilityStyle: React.CSSProperties =
+      visible === true
+        ? { opacity: 1, visibility: "visible" }
+        : visible === false
+          ? { opacity: 0, visibility: "hidden", pointerEvents: "none" }
+          : { opacity: 0 };
+
+    const desktopDisplayClass = horizontalModeActive
+      ? "hidden motion-safe:lg:block"
+      : "hidden";
+    const fabDisplayClass = horizontalModeActive
+      ? "motion-safe:lg:hidden"
+      : "";
 
     return (
-    <div
-      ref={ref}
-      id={id}
-      className={`fixed pointer-events-auto cursor-pointer z-[100] ${className}`}
-      style={{
-        left: "25vw",
-        top: "75vh",
-        transform: "translate(-50%, -50%)",
-        opacity: 0,
-        ...style,
-      }}
-      onClick={handleClick}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        openRagChat();
-      }}
-      title="右键打开对话"
-    >
-      {/* 对话气泡 */}
-      {bubbleVisible && (
+      <>
+        {/* ── Desktop Horizontal Flight (>= 1024px & motion-safe): Single runner ── */}
+        {/* Y coordinate and [data-bubble-dir="below"] are driven smoothly along the sweeping orange wave by flightTimeline.ts */}
         <div
+          ref={setMergedRef}
+          id={id}
+          className={`${desktopDisplayClass} group fixed left-[25vw] top-0 -translate-x-1/2 -translate-y-1/2 z-[100] pointer-events-auto select-none ${className}`}
           style={{
-            position: "absolute",
-            bottom: "100%",
-            left: "50%",
-            transform: "translateX(-50%)",
-            marginBottom: "12px",
-            background: "rgba(24,24,27,0.92)",
-            color: "#fff",
-            padding: "10px 16px",
-            borderRadius: "10px",
-            fontSize: "13px",
-            lineHeight: "1.5",
-            whiteSpace: "normal",
-            wordBreak: "break-word",
-            maxWidth: "420px",
-            width: "max-content",
-            boxShadow: "0 4px 16px rgba(0,0,0,0.3)",
-            animation: "bubble-in 0.3s cubic-bezier(0.16, 1, 0.3, 1)",
+            ...visibilityStyle,
+            ...style,
           }}
+          onContextMenu={handleContextMenu}
         >
-          {bubbleMsg}
-          <div
-            style={{
-              position: "absolute",
-              top: "100%",
-              left: "50%",
-              transform: "translateX(-50%)",
-              width: 0,
-              height: 0,
-              borderLeft: "6px solid transparent",
-              borderRight: "6px solid transparent",
-              borderTop: "6px solid rgba(24,24,27,0.92)",
-            }}
-          />
-        </div>
-      )}
+          {/* Classic centered overhead speech bubble (auto-flips below via [data-bubble-dir="below"] near top wave peaks) */}
+          {bubbleVisible && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mascot-bubble pointer-events-none rounded-xl border border-white/15 bg-[#18181B]/95 px-4 py-2.5 text-[13px] leading-relaxed text-white shadow-[0_8px_24px_rgba(0,0,0,0.28)] backdrop-blur-md"
+              style={{
+                maxWidth: "min(340px, calc(100vw - 64px))",
+                width: "max-content",
+                wordBreak: "break-word",
+              }}
+            >
+              {bubbleMsg}
+              <span aria-hidden="true" className="mascot-bubble-arrow" />
+            </div>
+          )}
 
-      {/* 旋转层 */}
-      <div className="js-mascot-rotation" style={{ willChange: "transform" }}>
-        {/* 空闲浮动 */}
-        <div
-          className="relative"
-          style={{
-            width: "48px",
-            height: "48px",
-            animation: "mascot-float 3s ease-in-out infinite",
-          }}
-        >
-          {/* 点击弹跳层（与浮动动画分离，避免 transform 冲突） */}
-          <div
-            className="absolute inset-0"
+          <button
+            type="button"
+            onClick={handleMascotClick}
+            title="点击切换角色 · Shift + 点击听彩蛋 · 右键问答"
+            aria-label={`${character.name}，点击切换到${nextCharacter.name}`}
+            className="mascot-trigger grid items-end justify-items-center cursor-pointer rounded-xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D00] focus-visible:ring-offset-2"
+          >
+            <span className="js-mascot-rotation block origin-bottom">
+              <span className={`block origin-bottom ${bouncing ? "animate-mascot-bounce" : ""}`}>
+                <span className="runner-facing block">
+                  {character.id === "cape" ? <CapeFlyer /> : <RunnerSprite character={character.id} />}
+                </span>
+              </span>
+            </span>
+          </button>
+
+          {/* Whisper-quiet hover/focus-only bare text cue (zero box/pill) so trackpad & keyboard users can open AI Chat */}
+          <button
+            type="button"
+            onClick={handleOpenChat}
+            aria-label="右键问答，点击也可打开马子航 AI 对话"
+            aria-haspopup="dialog"
+            className="mascot-ai-cue pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto focus-visible:pointer-events-auto absolute left-1/2 top-[calc(100%+6px)] -translate-x-1/2 cursor-pointer whitespace-nowrap border-0 bg-transparent p-0.5 font-mono text-[11px] font-medium tracking-wider text-[#FF4D00] opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:text-[#141416] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D00] focus-visible:ring-offset-1"
             style={{
-              animation: bouncing
-                ? "mascot-bounce 0.3s ease-in-out"
-                : "none",
+              textShadow: "0 1px 10px rgba(253, 248, 237, 0.92)",
             }}
           >
-          <div
-            className="absolute inset-0 rounded-xl border-2 bg-white"
-            style={{ borderColor: "#18181b" }}
-          />
-          <div
-            className="absolute"
-            style={{
-              left: "-8px",
-              top: "12px",
-              width: 0,
-              height: 0,
-              borderTop: "6px solid transparent",
-              borderBottom: "6px solid transparent",
-              borderRight: "10px solid #18181b",
-              transform: "rotate(-15deg)",
-            }}
-          />
-          <div
-            className="absolute"
-            style={{
-              right: "-8px",
-              top: "12px",
-              width: 0,
-              height: 0,
-              borderTop: "6px solid transparent",
-              borderBottom: "6px solid transparent",
-              borderLeft: "10px solid #18181b",
-              transform: "rotate(15deg)",
-            }}
-          />
-          <div className="absolute inset-x-0 top-0 flex justify-center gap-1.5 pt-2.5">
-            <div
-              className="relative"
-              style={{
-                width: "7px",
-                height: "7px",
-                animation: "mascot-blink 5s infinite",
-              }}
-            >
-              <div className="absolute inset-0 rounded-full" style={{ backgroundColor: "#18181b" }} />
-              <div
-                className="absolute rounded-full bg-white"
-                style={{ width: "2px", height: "2px", right: "1px", top: "1px" }}
-              />
-            </div>
-            <div
-              className="relative"
-              style={{
-                width: "7px",
-                height: "7px",
-                marginTop: "-2px",
-                animation: "mascot-blink 5s 0.15s infinite",
-              }}
-            >
-              <div className="absolute inset-0 rounded-full" style={{ backgroundColor: "#18181b" }} />
-              <div
-                className="absolute rounded-full bg-white"
-                style={{ width: "2px", height: "2px", right: "1px", top: "1px" }}
-              />
-            </div>
-          </div>
-          <div className="absolute inset-x-0 bottom-0 flex justify-center pb-2">
-            <svg width="14" height="8" viewBox="0 0 14 8" fill="none" className="relative" style={{ top: "-2px" }}>
-              <path d="M3 2 Q7 7 11 2" stroke="#18181b" strokeWidth="1.5" strokeLinecap="round" fill="none" />
-            </svg>
-            </div>
-          </div>
+            [ 右键问答 ]
+          </button>
         </div>
-      </div>
 
-      <style
-        dangerouslySetInnerHTML={{
-          __html: `
-          @keyframes mascot-float {
-            0%, 100% { transform: translateY(0); }
-            50%      { transform: translateY(-8px); }
-          }
-          @keyframes mascot-blink {
-            0%, 94%, 100% { transform: scaleY(1); }
-            97%           { transform: scaleY(0.1); }
-          }
-          @keyframes bubble-in {
-            from { opacity: 0; transform: translateX(-50%) translateY(4px) scale(0.95); }
-            to   { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
-          }
-          @keyframes mascot-bounce {
-            0%, 100% { transform: scale(1); }
-            50%      { transform: scale(1.25); }
-          }
-        `,
-        }}
-      />
-    </div>
+        {/* ── Vertical Fallback (< 1024px, reduced-motion, or isHorizontal=false): Compact Floating AI FAB ── */}
+        {visible !== false && (
+          <button
+            type="button"
+            onClick={handleOpenChat}
+            aria-label="问问 AI — 打开马子航 AI 对话"
+            className={`${fabDisplayClass} fixed bottom-5 right-5 z-[90] inline-flex h-11 cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-[#18181B]/90 px-4 font-mono text-xs font-medium tracking-wider text-white shadow-[0_8px_24px_rgba(0,0,0,0.28)] backdrop-blur-md transition-colors duration-200 hover:border-[#FF4D00] hover:bg-[#FF4D00] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D00] focus-visible:ring-offset-2`}
+          >
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 rounded-full bg-[#FF4D00]"
+            />
+            <span>AI 问答</span>
+          </button>
+        )}
+      </>
     );
   },
 );

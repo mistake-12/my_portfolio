@@ -11,27 +11,64 @@
 }
 
 :root {
-  --font-space-grotesk: 'Space Grotesk', system-ui, -apple-system, sans-serif;
-  --font-space-mono: 'Space Mono', 'Courier New', monospace;
-  --font-syne: 'Syne', system-ui, -apple-system, sans-serif;
+  /* ── Clean Architectural Charcoal Theater (Stages 1–3, Chapter Walls, About Finale) ── */
+  --surface-theater: #2E2E2E;
+  --surface-theater-deep: #18181B;
+  --surface-theater-elevated: #27272A;
+  --theater-bg: #2E2E2E;
+  --ink-on-dark-primary: #FFFFFF;
+  --ink-on-dark-secondary: #D4D4D8;
+  --ink-on-dark-muted: #A1A1AA;
+  --hairline-on-dark: rgba(255, 255, 255, 0.14);
 
-  --color-bg: #030303;
-  --color-surface: #050505;
-  --color-card: #111111;
-  --color-border-subtle: rgba(255, 255, 255, 0.05);
-  --color-border-default: rgba(255, 255, 255, 0.10);
-  --color-border-hover: rgba(255, 255, 255, 0.25);
-  --color-text-primary: #ffffff;
-  --color-text-secondary: #a1a1aa;
-  --color-text-muted: #52525b;
-  --color-accent: #2D2D5E;
-  --color-accent-light: #3D3D7E;
-  --color-warm-bg: #F5F4F0;
-  --color-overlay: rgba(255, 255, 255, 0.05);
-  --color-tag-bg: rgba(255, 255, 255, 0.06);
-  --color-success: #22c55e;
+  /* ── Warm Gallery Paper (Stage 4 Flight, Overview Mode, Case Study) ── */
+  --surface-paper: #FDF8ED;
+  --surface-paper-tint: #F4EFE2;
+  --surface-paper-elevated: #FFFDF8;
+  --surface-plate-dark: #18181B;
+  --paper-bg: #FDF8ED;
+  --ink-primary: #141416;
+  --ink-secondary: #52525B;
+  --ink-muted: #71717A;
+  --hairline-subtle: rgba(20, 20, 22, 0.10);
+  --hairline-strong: rgba(20, 20, 22, 0.22);
 
+  /* ── Signature International Orange Accent ── */
+  --accent-brand: #FF4D00;
+  --accent-brand-ink: #D93E00;
+  --accent-ochre: #FF4D00;
+  --accent-gold: #FF6B2B;
+  --accent-brand-soft: rgba(255, 77, 0, 0.10);
+  --accent-brand-border: rgba(255, 77, 0, 0.30);
+
+  /* ── 5-Discipline Micro-Keylines (Overview & Case Study Tags) ── */
+  --disc-hci-ai: #FF4D00;
+  --disc-industrial: #2563EB;
+  --disc-software: #0D9488;
+  --disc-internship: #7C3AED;
+  --disc-other: #D97706;
+
+  /* ── Fluid Typography Scale (clamp across 375px → 2560px) ── */
+  --type-hero: clamp(4.25rem, 15vw, 13.5rem);
+  --type-chapter: clamp(2.5rem, 5.5vw, 5.5rem);
+  --type-work-h1: clamp(1.75rem, 3.1vw, 3.25rem);
+  --type-section-h2: clamp(1.375rem, 2.1vw, 2rem);
+  --type-card-h3: clamp(1.0625rem, 1.25vw, 1.25rem);
+  --type-body: clamp(0.9375rem, 0.95vw, 1.0625rem);
+  --type-mono: clamp(0.75rem, 0.8vw, 0.8125rem);
+
+  /* ── Uniform 1080p Design Unit (Unseen Studio vh-scaled freeform grid) ── */
+  --u: clamp(0.62px, calc(100dvh / 1080), 1.45px);
+
+  /* ── Reserved Viewport HUD Safe-Zone Shell ── */
+  --hud-top: clamp(56px, 6.5dvh, 72px);
+  --hud-bottom: clamp(28px, 4dvh, 48px);
+  --stage-safe-h: calc(100dvh - var(--hud-top) - var(--hud-bottom));
+  --stage-pad-x: clamp(20px, 4.5vw, 88px);
+
+  /* ── Motion Curves & Durations ── */
   --ease-elegant: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-snappy: cubic-bezier(0.2, 0, 0, 1);
   --ease-out-custom: cubic-bezier(0, 0, 0.2, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -41,6 +78,23 @@
   --duration-base: 500ms;
   --duration-slow: 700ms;
   --duration-entrance: 1200ms;
+
+  /* ── Legacy Compatibility Tokens ── */
+  --color-bg: #2E2E2E;
+  --color-surface: #18181B;
+  --color-card: #27272A;
+  --color-border-subtle: rgba(255, 255, 255, 0.08);
+  --color-border-default: rgba(255, 255, 255, 0.14);
+  --color-border-hover: rgba(255, 255, 255, 0.28);
+  --color-text-primary: #FFFFFF;
+  --color-text-secondary: #D4D4D8;
+  --color-text-muted: #A1A1AA;
+  --color-accent: #FF4D00;
+  --color-accent-light: #FF6B2B;
+  --color-warm-bg: #FDF8ED;
+  --color-overlay: rgba(255, 255, 255, 0.05);
+  --color-tag-bg: rgba(255, 77, 0, 0.12);
+  --color-success: #0D9488;
 }
 
 * {
@@ -48,105 +102,66 @@
 }
 
 html {
-  background-color: var(--color-bg);
-}
-
-html.lenis,
-html.lenis body {
-  height: auto;
-}
-
-.lenis.lenis-smooth {
-  scroll-behavior: auto !important;
-}
-
-.lenis.lenis-smooth [data-lenis-prevent] {
-  overscroll-behavior: contain;
-}
-
-.lenis.lenis-stopped {
-  overflow: hidden;
-}
-
-.lenis.lenis-smooth iframe {
-  pointer-events: none;
+  background-color: var(--surface-theater);
 }
 
 body {
-  background-color: var(--color-bg);
-  color: var(--color-text-primary);
-  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  background-color: var(--surface-theater);
+  color: var(--ink-on-dark-primary);
+  font-family:
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Display",
+    "Segoe UI",
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Microsoft YaHei",
+    system-ui,
+    sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent-brand);
+  outline-offset: 2px;
+}
+
 ::selection {
-  background-color: rgba(255, 255, 255, 0.15);
-  color: #ffffff;
+  background-color: var(--accent-brand);
+  color: #FFFFFF;
 }
 
 ::-webkit-scrollbar {
-  width: 4px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--color-bg);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 2px;
+  background: rgba(113, 113, 122, 0.35);
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 77, 0, 0.60);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 300ms !important;  /* 允许基本过渡，但不使用花哨动效 */
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
-}
-
-@keyframes scroll-drop {
-  0% {
-    transform: translateY(-100%);
-    opacity: 0;
-  }
-  30% {
-    opacity: 1;
-  }
-  70% {
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(100%);
-    opacity: 0;
-  }
-}
-
-.animate-scroll-drop {
-  animation: scroll-drop 3s cubic-bezier(0.7, 0, 0.3, 1) infinite;
-}
-
-.scroll-track {
-  background: linear-gradient(
-    to bottom,
-    transparent 0%,
-    transparent 20%,
-    white 20%,
-    white 80%,
-    transparent 80%,
-    transparent 100%
-  );
-}
-
-@keyframes about-card-float {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-6px); }
 }

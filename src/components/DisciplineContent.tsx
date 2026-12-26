@@ -1,66 +1,115 @@
 "use client";
 
 import React from "react";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { disciplines } from "@/data/disciplines";
+import { getOverviewWorks } from "@/data/works";
 import { scrollToCategory } from "@/lib/scrollToCategory";
 
-const disciplines = [
-  { number: "01", title: "工业设计", label: "Industrial Design", target: "industrial" },
-  { number: "02", title: "软件开发", label: "Software Development", target: "software" },
-  { number: "03", title: "实习经历", label: "Internship Experience", target: "internship" },
-  { number: "04", title: "其他项目", label: "Other Projects", target: "other" },
-];
+export interface DisciplineContentProps {
+  onEnterOverview?: () => void;
+  totalWorks?: number;
+}
 
-export default function DisciplineContent() {
+export default function DisciplineContent({
+  onEnterOverview,
+  totalWorks,
+}: DisciplineContentProps) {
+  const overviewWorks = getOverviewWorks();
+  const workCount = totalWorks ?? overviewWorks.length;
+
+  const handleEnterOverview = () => {
+    if (onEnterOverview) {
+      onEnterOverview();
+    } else if (typeof window !== "undefined") {
+      window.location.assign("/works");
+    }
+  };
+
   return (
-    <section className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden px-4">
-      <div className="flex w-[90vw] max-w-7xl flex-col mx-auto -translate-y-8 md:-translate-y-12">
-        <div className="mb-16 md:mb-24">
-          <span className="drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)] text-[11px] uppercase tracking-widest text-white/70">
+    <section
+      aria-label="学科方向目录"
+      className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden px-5 py-8 md:px-10 md:py-10 pb-14 sm:pb-16 motion-safe:lg:py-6 [@media(max-height:760px)_and_(min-width:1024px)]:py-4"
+    >
+      <div className="mx-auto flex w-full max-w-6xl flex-col">
+        <div className="mb-6 flex items-center justify-between gap-4 md:mb-10 [@media(max-height:760px)_and_(min-width:1024px)]:mb-4">
+          <span className="font-mono text-xs uppercase tracking-[0.24em] text-zinc-400">
             Select Discipline
+          </span>
+          <span className="hidden font-mono text-xs tracking-[0.16em] text-zinc-500 sm:inline tabular-nums">
+            05 TRACKS / {workCount} WORKS
           </span>
         </div>
 
-        <ul className="group">
-          {disciplines.map((item, index) => (
-            <li
-              key={item.number}
-              className="group/item relative cursor-pointer border-t border-white/[0.03] py-10 md:py-14 first:border-t-0"
-              onClick={() => scrollToCategory(item.target)}
-            >
-              <div className="absolute bottom-0 left-0 w-full h-[1px] bg-white origin-left scale-x-0 transition-transform duration-700 ease-out group-hover/item:scale-x-100" />
+        {/* 5 大核心学科导航行（四字对称命名 + 舒展字距与行高，匹配原版极简剧场呼吸感） */}
+        <ul className="w-full border-y border-white/10 divide-y divide-white/[0.07]">
+          {disciplines.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => scrollToCategory(item.id)}
+                className="group/item relative flex w-full cursor-pointer items-baseline justify-between gap-4 py-[clamp(14px,2.5vh,28px)] text-left transition-colors duration-200 hover:bg-white/[0.02] focus-visible:bg-white/[0.04] [@media(max-height:760px)_and_(min-width:1024px)]:py-[12px]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-0 left-0 h-[1.5px] w-full origin-left scale-x-0 bg-[#FF4D00] transition-transform duration-500 ease-out group-hover/item:scale-x-100 motion-reduce:transition-none"
+                />
 
-              <div className="flex items-baseline justify-between">
-                <div className="group/inner flex items-baseline">
-                  <span className="mr-8 font-mono text-sm text-white/50 transition-transform duration-500 ease-out group-hover/inner:translate-x-2">
+                <div className="flex min-w-0 items-baseline gap-6 sm:gap-8 md:gap-10">
+                  <span className="flex-shrink-0 font-mono text-xs sm:text-sm text-white/45 transition-colors duration-300 group-hover/item:text-[#FF4D00] tabular-nums">
                     {item.number}
                   </span>
-                  <span className="font-hero font-black text-white tracking-tight text-5xl transition-transform duration-500 ease-out group-hover/inner:translate-x-6 drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)] md:text-6xl lg:text-7xl">
-                    {item.title}
+
+                  <span className="truncate font-sans font-bold tracking-[0.12em] text-white text-[clamp(1.625rem,3.6vw,3.375rem)] leading-[1.2] transition-transform duration-300 ease-out group-hover/item:translate-x-3 motion-reduce:transform-none [@media(max-height:760px)_and_(min-width:1024px)]:text-[clamp(1.5rem,2.6vw,2.4rem)]">
+                    {item.title.zh}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-4">
-                  <span className="hidden font-sans text-xs text-white/50 uppercase tracking-[0.2em] md:block">
-                    {item.label}
-                  </span>
-                  <svg
-                    className="h-5 w-5 text-white/50 transition-transform duration-300 group-hover/item:translate-x-2"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  >
-                    <path
-                      d="M5 12h14M12 5l7 7-7 7"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
+                <div className="flex flex-shrink-0 items-center gap-3 md:gap-4 self-center">
+                  {item.title.en && (
+                    <span className="hidden font-mono text-xs uppercase tracking-[0.2em] text-zinc-400 transition-colors duration-300 group-hover/item:text-zinc-200 md:inline">
+                      {item.title.en}
+                    </span>
+                  )}
+                  <ArrowRight
+                    size={18}
+                    aria-hidden="true"
+                    className="text-zinc-400 transition-transform duration-300 group-hover/item:translate-x-1.5 group-hover/item:text-[#FF4D00]"
+                  />
                 </div>
-              </div>
+              </button>
             </li>
           ))}
         </ul>
+
+        {/* Row 00 / 底部全览入口：直达 Portfolio Overview */}
+        <div className="mt-5 md:mt-7 [@media(max-height:760px)_and_(min-width:1024px)]:mt-3">
+          <button
+            type="button"
+            onClick={handleEnterOverview}
+            className="group flex w-full cursor-pointer items-center justify-between gap-4 border-b border-white/10 py-3.5 text-left transition-colors duration-200 hover:border-[#FF4D00] [@media(max-height:760px)_and_(min-width:1024px)]:py-2.5"
+          >
+            <div className="flex min-w-0 items-baseline gap-6 sm:gap-8 md:gap-10">
+              <span className="flex-shrink-0 font-mono text-xs sm:text-sm text-[#FF4D00] tabular-nums">
+                00
+              </span>
+              <span className="truncate font-sans text-sm sm:text-base font-medium tracking-[0.16em] text-white/85 group-hover:text-white">
+                全部作品
+              </span>
+            </div>
+
+            <div className="flex flex-shrink-0 items-center gap-3">
+              <span className="hidden font-mono text-xs uppercase tracking-[0.18em] text-zinc-400 sm:inline tabular-nums">
+                ALL {workCount} WORKS · OVERVIEW
+              </span>
+              <ArrowUpRight
+                size={18}
+                aria-hidden="true"
+                className="flex-shrink-0 text-[#FF4D00] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white"
+              />
+            </div>
+          </button>
+        </div>
       </div>
     </section>
   );

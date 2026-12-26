@@ -1,9 +1,14 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable @typescript-eslint/no-non-null-assertion */
 /* eslint-disable react/no-unknown-property */
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import * as THREE from "three";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { PerspectiveCamera } from "@react-three/drei";
@@ -86,37 +91,69 @@ float cnoise(vec3 P){
 }
 `;
 
-function extendMaterial(BaseMaterial: any, cfg: any) {
-  const physical = THREE.ShaderLib.physical as any;
-  const { vertexShader: baseVert, fragmentShader: baseFrag, uniforms: baseUniforms } = physical;
+interface ExtendMaterialConfig {
+  header: string;
+  vertexHeader?: string;
+  fragmentHeader?: string;
+  vertex?: Record<string, string>;
+  fragment?: Record<string, string>;
+  material?: THREE.MeshStandardMaterialParameters;
+  uniforms?: Record<string, THREE.IUniform | unknown>;
+}
+
+function extendMaterial(
+  BaseMaterial: typeof THREE.MeshStandardMaterial,
+  cfg: ExtendMaterialConfig
+): THREE.ShaderMaterial {
+  const physical = THREE.ShaderLib.physical as unknown as {
+    vertexShader: string;
+    fragmentShader: string;
+    uniforms: Record<string, THREE.IUniform>;
+    defines?: Record<string, unknown>;
+  };
+  const {
+    vertexShader: baseVert,
+    fragmentShader: baseFrag,
+    uniforms: baseUniforms,
+  } = physical;
   const baseDefines = physical.defines ?? {};
 
-  const uniforms = THREE.UniformsUtils.clone(baseUniforms);
+  const uniforms = THREE.UniformsUtils.clone(baseUniforms) as Record<
+    string,
+    THREE.IUniform
+  >;
 
   const defaults = new BaseMaterial(cfg.material || {});
-
-  if ((defaults as any).color) uniforms.diffuse.value = (defaults as any).color;
-  if ("roughness" in defaults) uniforms.roughness.value = defaults.roughness;
-  if ("metalness" in defaults) uniforms.metalness.value = defaults.metalness;
-  if ("envMap" in defaults) uniforms.envMap.value = defaults.envMap;
-  if ("envMapIntensity" in defaults) uniforms.envMapIntensity.value = defaults.envMapIntensity;
+  try {
+    if (defaults.color) uniforms.diffuse.value = defaults.color.clone();
+    if ("roughness" in defaults) uniforms.roughness.value = defaults.roughness;
+    if ("metalness" in defaults) uniforms.metalness.value = defaults.metalness;
+    if ("envMap" in defaults) uniforms.envMap.value = defaults.envMap;
+    if ("envMapIntensity" in defaults) {
+      uniforms.envMapIntensity.value = defaults.envMapIntensity;
+    }
+  } finally {
+    defaults.dispose();
+  }
 
   Object.entries(cfg.uniforms ?? {}).forEach(([key, u]) => {
     uniforms[key] =
-      u !== null && typeof u === "object" && "value" in u ? u : { value: u };
+      u !== null && typeof u === "object" && "value" in u
+        ? (u as THREE.IUniform)
+        : { value: u };
   });
 
   let vert = `${cfg.header}\n${cfg.vertexHeader ?? ""}\n${baseVert}`;
   let frag = `${cfg.header}\n${cfg.fragmentHeader ?? ""}\n${baseFrag}`;
 
   for (const [inc, code] of Object.entries(cfg.vertex ?? {})) {
-    vert = vert.replace(inc as string, `${inc}\n${code}`);
+    vert = vert.replace(inc, `${inc}\n${code}`);
   }
   for (const [inc, code] of Object.entries(cfg.fragment ?? {})) {
-    frag = frag.replace(inc as string, `${inc}\n${code}`);
+    frag = frag.replace(inc, `${inc}\n${code}`);
   }
 
-  const mat = new THREE.ShaderMaterial({
+  return new THREE.ShaderMaterial({
     defines: { ...baseDefines },
     uniforms,
     vertexShader: vert,
@@ -124,15 +161,7 @@ function extendMaterial(BaseMaterial: any, cfg: any) {
     lights: true,
     fog: !!cfg.material?.fog,
   });
-
-  return mat;
 }
-
-const CanvasWrapper = ({ children }: { children: React.ReactNode }) => (
-  <Canvas dpr={[1, 2]} frameloop="always">
-    {children}
-  </Canvas>
-);
 
 const hexToNormalizedRGB = (hex: string): [number, number, number] => {
   const clean = hex.replace("#", "");
@@ -148,7 +177,7 @@ function createStackedPlanesBufferGeometry(
   height: number,
   spacing: number,
   heightSegments: number
-) {
+): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   const numVertices = n * (heightSegments + 1) * 2;
   const numFaces = n * heightSegments * 2;
@@ -169,18 +198,19 @@ function createStackedPlanesBufferGeometry(
 
     for (let j = 0; j <= heightSegments; j++) {
       const y = height * (j / heightSegments - 0.5);
-      const v0 = [xOffset, y, 0];
-      const v1 = [xOffset + width, y, 0];
-      positions.set([...v0, ...v1], vertexOffset * 3);
+      positions.set([xOffset, y, 0, xOffset + width, y, 0], vertexOffset * 3);
 
       const uvY = j / heightSegments;
-      uvs.set([uvXOffset, uvY + uvYOffset, uvXOffset + 1, uvY + uvYOffset], uvOffset);
+      uvs.set(
+        [uvXOffset, uvY + uvYOffset, uvXOffset + 1, uvY + uvYOffset],
+        uvOffset
+      );
 
       if (j < heightSegments) {
-        const a = vertexOffset,
-          b = vertexOffset + 1,
-          c = vertexOffset + 2,
-          d = vertexOffset + 3;
+        const a = vertexOffset;
+        const b = vertexOffset + 1;
+        const c = vertexOffset + 2;
+        const d = vertexOffset + 3;
         indices.set([a, b, c, c, b, d], indexOffset);
         indexOffset += 6;
       }
@@ -201,41 +231,40 @@ interface MergedPlanesProps {
   width: number;
   count: number;
   height: number;
+  animate: boolean;
 }
 
-const MergedPlanes = forwardRef<any, MergedPlanesProps>(({ material, width, count, height }, ref) => {
-  const mesh = useRef<any>(null);
-  useImperativeHandle(ref, () => mesh.current);
-  const geometry = useMemo(
-    () => createStackedPlanesBufferGeometry(count, width, height, 0, 100),
-    [count, width, height]
-  );
-  useFrame((_, delta) => {
-    if (mesh.current) {
-      mesh.current.material.uniforms.time.value += 0.1 * delta;
-    }
-  });
-  return <mesh ref={mesh} geometry={geometry} material={material} />;
-});
+const MergedPlanes = forwardRef<THREE.Mesh | null, MergedPlanesProps>(
+  ({ material, width, count, height, animate }, ref) => {
+    const mesh = useRef<THREE.Mesh | null>(null);
+    useImperativeHandle<THREE.Mesh | null, THREE.Mesh | null>(
+      ref,
+      () => mesh.current
+    );
+
+    const geometry = useMemo(
+      () => createStackedPlanesBufferGeometry(count, width, height, 0, 28),
+      [count, width, height]
+    );
+
+    useEffect(() => {
+      return () => {
+        geometry.dispose();
+      };
+    }, [geometry]);
+
+    useFrame((_, delta) => {
+      if (!animate || !mesh.current) return;
+      const mat = mesh.current.material as THREE.ShaderMaterial;
+      if (mat?.uniforms?.time) {
+        mat.uniforms.time.value += 0.1 * Math.min(delta, 0.1);
+      }
+    });
+
+    return <mesh ref={mesh} geometry={geometry} material={material} />;
+  }
+);
 MergedPlanes.displayName = "MergedPlanes";
-
-interface PlaneNoiseProps {
-  material: THREE.ShaderMaterial;
-  width: number;
-  count: number;
-  height: number;
-}
-
-const PlaneNoise = forwardRef<any, PlaneNoiseProps>((props, ref) => (
-  <MergedPlanes
-    ref={ref}
-    material={props.material}
-    width={props.width}
-    count={props.count}
-    height={props.height}
-  />
-));
-PlaneNoise.displayName = "PlaneNoise";
 
 interface DirLightProps {
   position: [number, number, number];
@@ -243,7 +272,7 @@ interface DirLightProps {
 }
 
 const DirLight = ({ position, color }: DirLightProps) => {
-  const dir = useRef<any>(null);
+  const dir = useRef<THREE.DirectionalLight | null>(null);
   useEffect(() => {
     if (!dir.current) return;
     const cam = dir.current.shadow.camera;
@@ -255,10 +284,17 @@ const DirLight = ({ position, color }: DirLightProps) => {
     cam.far = 64;
     dir.current.shadow.bias = -0.004;
   }, []);
-  return <directionalLight ref={dir} color={color} intensity={1} position={position} />;
+  return (
+    <directionalLight
+      ref={dir}
+      color={color}
+      intensity={1}
+      position={position}
+    />
+  );
 };
 
-interface BeamsProps {
+export interface BeamLayerConfig {
   beamWidth?: number;
   beamHeight?: number;
   beamNumber?: number;
@@ -269,17 +305,31 @@ interface BeamsProps {
   rotation?: number;
 }
 
-const Beams = ({
-  beamWidth = 2,
-  beamHeight = 15,
-  beamNumber = 12,
-  lightColor = "#ffffff",
-  speed = 2,
-  noiseIntensity = 1.75,
-  scale = 0.2,
-  rotation = 0,
-}: BeamsProps) => {
-  const meshRef = useRef<any>(null);
+export interface BeamsProps extends BeamLayerConfig {
+  /** Pause continuous WebGL rendering when scrolled off-screen (default: true). */
+  active?: boolean;
+  /** Optional multi-layer beam configs rendered inside a single WebGL Canvas. */
+  layers?: BeamLayerConfig[];
+}
+
+interface BeamGroupProps {
+  config: Required<BeamLayerConfig>;
+  animate: boolean;
+}
+
+const BeamGroup = ({ config, animate }: BeamGroupProps) => {
+  const {
+    beamWidth,
+    beamHeight,
+    beamNumber,
+    lightColor,
+    speed,
+    noiseIntensity,
+    scale,
+    rotation,
+  } = config;
+
+  const meshRef = useRef<THREE.Mesh | null>(null);
   const beamMaterial = useMemo(
     () =>
       extendMaterial(THREE.MeshStandardMaterial, {
@@ -325,10 +375,10 @@ const Beams = ({
         material: { fog: true },
         uniforms: {
           diffuse: new THREE.Color(...hexToNormalizedRGB("#000000")),
-          time: { shared: true, mixed: true, linked: true, value: 0 },
+          time: { value: 0 },
           roughness: 0.3,
           metalness: 0.3,
-          uSpeed: { shared: true, mixed: true, linked: true, value: speed },
+          uSpeed: { value: speed },
           envMapIntensity: 10,
           uNoiseIntensity: noiseIntensity,
           uScale: scale,
@@ -337,22 +387,119 @@ const Beams = ({
     [speed, noiseIntensity, scale]
   );
 
+  useEffect(() => {
+    return () => {
+      beamMaterial.dispose();
+    };
+  }, [beamMaterial]);
+
   return (
-    <CanvasWrapper>
-      <group rotation={[0, 0, degToRad(rotation)]}>
-        <PlaneNoise
-          ref={meshRef}
-          material={beamMaterial}
-          count={beamNumber}
-          width={beamWidth}
-          height={beamHeight}
-        />
-        <DirLight color={lightColor} position={[0, 3, 10]} />
-      </group>
-      <ambientLight intensity={1} />
+    <group rotation={[0, 0, degToRad(rotation)]}>
+      <MergedPlanes
+        ref={meshRef}
+        material={beamMaterial}
+        count={beamNumber}
+        width={beamWidth}
+        height={beamHeight}
+        animate={animate}
+      />
+      <DirLight color={lightColor} position={[0, 3, 10]} />
+    </group>
+  );
+};
+
+const Beams = ({
+  beamWidth = 2,
+  beamHeight = 15,
+  beamNumber = 12,
+  lightColor = "#ffffff",
+  speed = 2,
+  noiseIntensity = 1.75,
+  scale = 0.2,
+  rotation = 0,
+  active = true,
+  layers,
+}: BeamsProps) => {
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [pageHidden, setPageHidden] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReducedMotion(mq.matches);
+    const onMotionChange = (e: MediaQueryListEvent) => {
+      setReducedMotion(e.matches);
+    };
+    mq.addEventListener("change", onMotionChange);
+
+    setPageHidden(document.hidden);
+    const onVisibilityChange = () => {
+      setPageHidden(document.hidden);
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      mq.removeEventListener("change", onMotionChange);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, []);
+
+  const resolvedLayers = useMemo<Array<Required<BeamLayerConfig>>>(() => {
+    if (layers && layers.length > 0) {
+      return layers.map((layer) => ({
+        beamWidth: layer.beamWidth ?? beamWidth,
+        beamHeight: layer.beamHeight ?? beamHeight,
+        beamNumber: layer.beamNumber ?? beamNumber,
+        lightColor: layer.lightColor ?? lightColor,
+        speed: layer.speed ?? speed,
+        noiseIntensity: layer.noiseIntensity ?? noiseIntensity,
+        scale: layer.scale ?? scale,
+        rotation: layer.rotation ?? rotation,
+      }));
+    }
+    return [
+      {
+        beamWidth,
+        beamHeight,
+        beamNumber,
+        lightColor,
+        speed,
+        noiseIntensity,
+        scale,
+        rotation,
+      },
+    ];
+  }, [
+    layers,
+    beamWidth,
+    beamHeight,
+    beamNumber,
+    lightColor,
+    speed,
+    noiseIntensity,
+    scale,
+    rotation,
+  ]);
+
+  const shouldAnimate = active && !reducedMotion && !pageHidden;
+
+  return (
+    <Canvas
+      dpr={[1, 1.25]}
+      frameloop={shouldAnimate ? "always" : "demand"}
+      gl={{ powerPreference: "high-performance", antialias: true }}
+      className="pointer-events-none"
+      style={{ pointerEvents: "none" }}
+      onCreated={({ gl }) => {
+        gl.domElement.style.pointerEvents = "none";
+      }}
+    >
+      {resolvedLayers.map((cfg, idx) => (
+        <BeamGroup key={idx} config={cfg} animate={shouldAnimate} />
+      ))}
+      <ambientLight color="#ffffff" intensity={1} />
       <color attach="background" args={["#000000"]} />
       <PerspectiveCamera makeDefault position={[0, 0, 20]} fov={30} />
-    </CanvasWrapper>
+    </Canvas>
   );
 };
 

@@ -1,77 +1,165 @@
 "use client";
 
-import React from "react";
-import { Work } from "@/data/works";
+import React, { useEffect, useRef } from "react";
+import Link from "next/link";
+import type { ProjectMediaItem } from "@/data/works";
 
-interface WorkMediaProps {
-  work: Work;
-  index: number;
+export interface WorkMediaProps {
+  media: ProjectMediaItem;
+  priority?: boolean;
+  href?: string;
+  linkAriaLabel?: string;
+  onClick?: () => void;
+  className?: string;
+  roundedClassName?: string;
+  hoverZoom?: boolean;
+  fit?: "cover" | "contain";
 }
 
-// 为无图片的占位状态生成独特的视觉形态
-const SHAPE_CONFIGS = [
-  { shape: "circle", color: "from-zinc-100 to-white", rotate: "rotate-12" },
-  { shape: "square", color: "from-zinc-100 to-white", rotate: "-rotate-6" },
-  { shape: "circle", color: "from-zinc-50 to-white", rotate: "rotate-45" },
-  { shape: "square", color: "from-zinc-100 to-white", rotate: "rotate-3" },
-];
-
-export default function WorkMedia({ work, index }: WorkMediaProps) {
-  const shapeConfig = SHAPE_CONFIGS[index % SHAPE_CONFIGS.length];
-
-  // 隔离模式：父容器已通过 imageConfig 控制尺寸，组件填满父容器
-  const isIsolated = !!work.imageConfig && !!work.image;
-
-  // 有图片/视频时渲染
-  if (work.image) {
-    const isVideo = work.image.endsWith(".mp4");
-    return (
-      <div
-        className={`relative overflow-hidden rounded-[15px] ${
-          isIsolated ? "w-full h-full" : "aspect-[4/3]"
-        }`}
-      >
-        {isVideo ? (
-          <video
-            src={work.image}
-            className="h-full w-full object-cover"
-            autoPlay
-            muted
-            loop
-            playsInline
-          />
-        ) : (
-          <img
-            src={work.image}
-            alt={work.title}
-            className="h-full w-full object-cover transition-transform duration-700 hover:scale-105"
-          />
-        )}
-      </div>
-    );
+function getPrintSurfaceClasses(
+  tone: ProjectMediaItem["surfaceTone"],
+  fit: "cover" | "contain",
+): string {
+  // Borderless print-on-paper philosophy:
+  // - Dark contain plates (UI/CAD) rest on deep matte so edges never float on warm cream paper.
+  // - Light UI/document plates get only a whisper-subtle ring so white app windows stay crisply defined.
+  // - Photography, renders, and videos sit directly borderless on #FDF8ED warm gallery paper.
+  if (tone === "dark" && fit === "contain") {
+    return "bg-[#18181B]";
   }
+  if (tone === "light" && fit === "contain") {
+    return "bg-[#F4EFE2]/80 ring-1 ring-inset ring-[#141416]/10";
+  }
+  if (tone === "light") {
+    return "ring-1 ring-inset ring-[#141416]/10";
+  }
+  return "";
+}
 
-  // 无图片时渲染抽象几何占位
+export default function WorkMedia({
+  media,
+  priority = false,
+  href,
+  linkAriaLabel,
+  onClick,
+  className = "",
+  roundedClassName = "rounded-[15px]",
+  hoverZoom = true,
+  fit,
+}: WorkMediaProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const altText = media.alt.zh || media.alt.en || "";
+  const effectiveFit = fit ?? media.fit ?? "cover";
+  const fitClass = effectiveFit === "contain" ? "object-contain" : "object-cover";
+  const surfaceClasses = getPrintSurfaceClasses(media.surfaceTone, effectiveFit);
+
+  useEffect(() => {
+    if (media.kind !== "video") return;
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+
+    const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let isIntersecting = false;
+
+    const syncPlayback = () => {
+      if (!videoEl) return;
+      if (isIntersecting && !reducedMotionQuery.matches && !document.hidden) {
+        const playPromise = videoEl.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(() => {
+            // Autoplay may be blocked by browser policy; poster stays cleanly visible.
+          });
+        }
+      } else if (!videoEl.paused) {
+        videoEl.pause();
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        isIntersecting = Boolean(entry?.isIntersecting);
+        syncPlayback();
+      },
+      { threshold: 0.2 },
+    );
+
+    observer.observe(videoEl);
+
+    const handleVisibilityChange = () => syncPlayback();
+    const handleMotionChange = () => syncPlayback();
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    reducedMotionQuery.addEventListener("change", handleMotionChange);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      reducedMotionQuery.removeEventListener("change", handleMotionChange);
+      if (!videoEl.paused) {
+        videoEl.pause();
+      }
+    };
+  }, [media.kind, media.url]);
+
+  const zoomClass =
+    hoverZoom && effectiveFit === "cover"
+      ? "transition-transform duration-700 ease-out group-hover/media:scale-[1.04] motion-reduce:transform-none"
+      : "";
+
+  const mediaNode =
+    media.kind === "video" ? (
+      <video
+        ref={videoRef}
+        src={media.url}
+        poster={media.posterUrl}
+        preload="metadata"
+        muted
+        loop
+        playsInline
+        aria-label={altText}
+        className={`block h-full w-full ${fitClass}`}
+      />
+    ) : (
+      <img
+        src={media.url}
+        alt={altText}
+        loading={priority ? "eager" : "lazy"}
+        decoding="async"
+        style={
+          media.focalPoint ? { objectPosition: media.focalPoint } : undefined
+        }
+        className={`block h-full w-full ${fitClass} ${zoomClass}`}
+      />
+    );
+
+  const wrappedMedia = href ? (
+    <Link
+      href={href}
+      onClick={onClick}
+      aria-label={linkAriaLabel || altText}
+      className="block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-brand)] focus-visible:ring-inset"
+    >
+      {mediaNode}
+    </Link>
+  ) : onClick ? (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={linkAriaLabel || altText}
+      className="block h-full w-full cursor-pointer border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-brand)] focus-visible:ring-inset"
+    >
+      {mediaNode}
+    </button>
+  ) : (
+    mediaNode
+  );
+
   return (
     <div
-      className={`relative overflow-hidden rounded-[15px] bg-gradient-to-br ${shapeConfig.color} ${
-        isIsolated ? "w-full h-full" : "aspect-[4/3]"
-      }`}
+      data-media-frame
+      className={`group/media relative h-full w-full overflow-hidden ${surfaceClasses} ${roundedClassName} ${className}`}
     >
-      {/* 几何形态占位符 */}
-      <div
-        className={`absolute inset-0 flex items-center justify-center ${shapeConfig.rotate}`}
-      >
-        {shapeConfig.shape === "circle" ? (
-          <div className="h-48 w-48 rounded-full border border-black/10" />
-        ) : (
-          <div className="h-40 w-40 rotate-45 border border-black/10" />
-        )}
-      </div>
-
-      {/* 装饰性光晕 */}
-      <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-black/5 blur-xl" />
-      <div className="absolute -left-8 -bottom-8 h-24 w-24 rounded-full bg-black/5 blur-xl" />
+      {wrappedMedia}
     </div>
   );
 }

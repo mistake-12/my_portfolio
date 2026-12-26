@@ -1,93 +1,58 @@
 "use client";
 
 import React from "react";
+import { ArrowRight } from "lucide-react";
 import { profile } from "@/data/profile";
+import { scrollToStage } from "@/lib/scrollToCategory";
+
+export interface AboutContentProps {
+  onExplore?: () => void;
+}
 
 function ProfilePhotoPlaceholder() {
   return (
-    <div className="relative aspect-square w-full max-w-[280px] sm:max-w-[320px] md:max-w-[360px]">
+    <div className="relative aspect-square w-[clamp(132px,20vw,280px)] [@media(max-height:760px)_and_(min-width:1024px)]:w-[clamp(172px,18vw,224px)]">
       <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-zinc-800 to-zinc-900">
-        <span className="font-serif text-[120px] font-bold text-white/5 md:text-[160px]">
+        <span className="font-serif text-[88px] font-bold text-white/10 md:text-[128px]">
           M
         </span>
       </div>
-
-      <div className="absolute inset-0 border border-white/20" />
-
-      <svg
-        className="absolute -left-[1px] -top-[1px]"
-        width="20"
-        height="20"
-        viewBox="0 0 20 20"
-        fill="none"
-      >
-        <line x1="0" y1="20" x2="0" y2="0" stroke="white" strokeWidth="1" strokeOpacity="0.3" />
-        <line x1="0" y1="0" x2="20" y2="0" stroke="white" strokeWidth="1" strokeOpacity="0.3" />
-      </svg>
-      <svg
-        className="absolute -right-[1px] -top-[1px]"
-        width="20"
-        height="20"
-        viewBox="0 0 20 20"
-        fill="none"
-      >
-        <line x1="20" y1="20" x2="20" y2="0" stroke="white" strokeWidth="1" strokeOpacity="0.3" />
-        <line x1="20" y1="0" x2="0" y2="0" stroke="white" strokeWidth="1" strokeOpacity="0.3" />
-      </svg>
-      <svg
-        className="absolute -bottom-[1px] -left-[1px]"
-        width="20"
-        height="20"
-        viewBox="0 0 20 20"
-        fill="none"
-      >
-        <line x1="0" y1="20" x2="0" y2="0" stroke="white" strokeWidth="1" strokeOpacity="0.3" />
-        <line x1="0" y1="20" x2="20" y2="20" stroke="white" strokeWidth="1" strokeOpacity="0.3" />
-      </svg>
-      <svg
-        className="absolute -bottom-[1px] -right-[1px]"
-        width="20"
-        height="20"
-        viewBox="0 0 20 20"
-        fill="none"
-      >
-        <line x1="20" y1="20" x2="20" y2="0" stroke="white" strokeWidth="1" strokeOpacity="0.3" />
-        <line x1="20" y1="20" x2="0" y2="20" stroke="white" strokeWidth="1" strokeOpacity="0.3" />
-      </svg>
+      <div className="absolute inset-0 border border-white/15" />
     </div>
   );
 }
 
-const tagVariants = {
-  hidden: { opacity: 0, y: 16 },
-  visible: (i: number) => ({
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.5,
-      delay: 0.3 + i * 0.1,
-      ease: [0.16, 1, 0.3, 1],
-    },
-  }),
-};
-
-export default function AboutContent() {
+export default function AboutContent({ onExplore }: AboutContentProps) {
   const tags = [
     { label: "Location", value: profile.location },
     { label: "Focus", value: profile.focus },
     { label: "Status", value: profile.status },
   ];
 
+  const handleExplore = () => {
+    if (onExplore) {
+      onExplore();
+    } else {
+      scrollToStage(3);
+    }
+  };
+
   return (
-    <div className="mx-auto w-full max-w-6xl -translate-y-8 md:-translate-y-12">
-      <div className="grid grid-cols-12 items-center gap-8 md:gap-12">
+    <section
+      aria-label="个人简介"
+      className="mx-auto flex w-full max-w-6xl items-center justify-center px-5 py-8 md:px-10 md:py-10 motion-safe:lg:pb-20 [@media(max-height:760px)_and_(min-width:1024px)]:py-4 [@media(max-height:760px)_and_(min-width:1024px)]:pb-16"
+    >
+      <div className="grid w-full grid-cols-1 items-center gap-6 md:grid-cols-12 md:gap-10 lg:gap-12">
         {/* Avatar */}
-        <div className="col-span-12 flex justify-center md:col-span-5 -translate-y-[25px]">
+        <div className="flex justify-center md:col-span-4 lg:col-span-5">
           {profile.image ? (
-            <div className="relative aspect-square w-full max-w-[280px] sm:max-w-[320px] md:max-w-[360px] overflow-hidden rounded-[20px] border-[2px] border-white">
+            <div className="relative aspect-square w-[clamp(132px,20vw,280px)] overflow-hidden rounded-[20px] border-2 border-white/80 bg-[#18181B] shadow-[0_18px_40px_rgba(0,0,0,0.4)] [@media(max-height:760px)_and_(min-width:1024px)]:w-[clamp(172px,18vw,224px)]">
               <img
                 src={profile.image}
                 alt={profile.name}
+                data-preload="critical"
+                loading="eager"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </div>
@@ -97,58 +62,51 @@ export default function AboutContent() {
         </div>
 
         {/* Text content */}
-        <div className="col-span-12 md:col-span-7">
-          <h2 className="mb-6 font-sans text-4xl font-semibold text-white sm:text-5xl">
-            Hello, I&apos;m 马子航
+        <div className="flex flex-col gap-4 md:col-span-8 md:gap-5 lg:col-span-7 [@media(max-height:760px)_and_(min-width:1024px)]:gap-3">
+          {profile.education && (
+            <p className="font-mono text-xs tracking-[0.14em] uppercase text-zinc-400">
+              {profile.education}
+            </p>
+          )}
+
+          <h2 className="font-sans font-semibold tracking-tight text-white text-[clamp(1.625rem,3vw,2.75rem)] leading-[1.12]">
+            {profile.greeting}
           </h2>
 
-          <p className="mb-10 max-w-xl font-sans text-lg font-light leading-relaxed text-zinc-400">
+          <p className="max-w-[60ch] font-sans text-[clamp(0.875rem,0.98vw,1.03125rem)] font-normal leading-[1.7] text-zinc-300">
             {profile.bio}
           </p>
 
-          {/* Tags */}
-          <div className="mb-10 flex flex-wrap gap-3">
-            {tags.map((tag, i) => (
+          {/* Profile metadata tags */}
+          <div className="flex flex-wrap gap-2 md:gap-2.5">
+            {tags.map((tag) => (
               <div
                 key={tag.label}
-                className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-4 py-2 font-sans text-sm text-zinc-400"
+                className="flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 font-sans text-xs text-white md:px-3.5"
               >
-                <span className="font-medium text-white/60">{tag.label}</span>
-                <span className="text-white">
-                  {tag.value === "Available" ? (
-                    <span className="flex items-center gap-1.5">
-                      <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-                      {tag.value}
-                    </span>
-                  ) : (
-                    tag.value
-                  )}
-                </span>
+                <span className="font-mono text-zinc-400">{tag.label}</span>
+                <span className="font-medium text-white">{tag.value}</span>
               </div>
             ))}
           </div>
 
-          {/* CTA */}
-          <div className="group flex cursor-pointer items-center gap-2">
-            <span className="font-sans text-sm tracking-widest text-zinc-500 transition-colors duration-300 group-hover:text-white">
-              Continue to explore
-            </span>
-            <svg
-              className="h-4 w-4 text-zinc-500 transition-transform duration-300 group-hover:translate-x-1 group-hover:text-white"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
+          {/* 极简纯排版探索按钮 */}
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={handleExplore}
+              className="group inline-flex cursor-pointer items-center gap-2 py-1 font-sans text-sm tracking-widest text-zinc-300 transition-colors duration-300 hover:text-[#FF4D00] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#2E2E2E]"
             >
-              <path
-                d="M5 12h14M12 5l7 7-7 7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+              <span>Continue to explore</span>
+              <ArrowRight
+                size={16}
+                aria-hidden="true"
+                className="transition-transform duration-300 group-hover:translate-x-1"
               />
-            </svg>
+            </button>
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
